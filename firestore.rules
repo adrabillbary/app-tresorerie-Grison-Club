@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Users: each user can only read/write their own document
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Clubs: only the creator (linked via /users/{uid}.clubId) can access
+    match /clubs/{clubId} {
+      allow read, write: if request.auth != null && isClubMember(clubId);
+
+      // Club data subcollection
+      match /data/{docId} {
+        allow read, write: if request.auth != null && isClubMember(clubId);
+      }
+    }
+
+    // Helper: check if authenticated user belongs to the club
+    function isClubMember(clubId) {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.clubId == clubId;
+    }
+  }
+}
