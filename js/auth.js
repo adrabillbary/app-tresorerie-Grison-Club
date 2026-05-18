@@ -1,5 +1,5 @@
 /* ============================================================
-   AUTH MODULE – Login / Register / Club creation
+   AUTH MODULE – Login / Register with Invite Code
    ============================================================ */
 const Auth = {
   currentUser: null,
@@ -31,22 +31,33 @@ const Auth = {
     try {
       userDoc = await db.collection('users').doc(user.uid).get();
     } catch (err) {
-      // permission-denied likely means the doc doesn't exist yet
-      // (rules require auth.uid == userId, which is true, but doc may not exist)
       if (err.code === 'permission-denied') {
-        console.warn('User doc not found or no permission — showing club creation');
-        Auth._showClubCreation(user);
+        console.warn('User doc not found or no permission — showing contact admin');
+        Auth._showNoClub(user);
         return;
       }
       throw err;
     }
 
     if (!userDoc.exists || !userDoc.data().clubId) {
-      // User exists in Auth but no club yet — show club creation
-      Auth._showClubCreation(user);
+      // If authenticated via Google and no users doc yet, show invite code setup form
+      const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+      if (isGoogleUser && !userDoc.exists) {
+        Auth._showGoogleSetupForm(user);
+      } else {
+        Auth._showNoClub(user);
+      }
       return;
     }
+
     const data = userDoc.data();
+
+    // Check if user account is active
+    if (data.active === false) {
+      Auth._showDeactivated(user);
+      return;
+    }
+
     Auth.currentClubId = data.clubId;
 
     // Load all club data into cache
@@ -69,6 +80,11 @@ const Auth = {
     container.innerHTML = `
       <form id="loginForm" onsubmit="Auth.login(event)">
         <div class="auth-title">Connexion</div>
+        <button type="button" class="btn-google" onclick="Auth.loginWithGoogle()">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" height="18" alt="Google"/>
+          Continuer avec Google
+        </button>
+        <div class="auth-divider"><span>ou</span></div>
         <div class="form-group">
           <label class="form-label">Email</label>
           <input class="form-control" type="email" name="email" required placeholder="votre@email.com" />
@@ -91,20 +107,30 @@ const Auth = {
     container.innerHTML = `
       <form id="registerForm" onsubmit="Auth.register(event)">
         <div class="auth-title">Créer un compte</div>
+        <button type="button" class="btn-google" onclick="Auth.loginWithGoogle()">
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" height="18" alt="Google"/>
+          Créer un compte avec Google
+        </button>
+        <div class="auth-divider"><span>ou avec email</span></div>
         <div class="form-group">
-          <label class="form-label">Nom complet</label>
-          <input class="form-control" type="text" name="displayName" required placeholder="Prénom Nom" />
+          <label class="form-label">Code d'invitation *</label>
+          <input class="form-control" type="text" name="inviteCode" required placeholder="Ex: X7K9-M2P5" style="text-transform:uppercase;letter-spacing:1px;font-weight:600;" />
+          <small style="color:var(--gray-500);font-size:11px;margin-top:4px;display:block;">Code fourni par l'administrateur du réseau.</small>
         </div>
         <div class="form-group">
-          <label class="form-label">Email</label>
+          <label class="form-label">Nom complet *</label>
+          <input class="form-control" type="text" name="displayName" required placeholder="Mamadou Diallo" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email *</label>
           <input class="form-control" type="email" name="email" required placeholder="votre@email.com" />
         </div>
         <div class="form-group">
-          <label class="form-label">Mot de passe</label>
+          <label class="form-label">Mot de passe *</label>
           <input class="form-control" type="password" name="password" required placeholder="Minimum 6 caractères" minlength="6" />
         </div>
         <div class="form-group">
-          <label class="form-label">Confirmer le mot de passe</label>
+          <label class="form-label">Confirmer le mot de passe *</label>
           <input class="form-control" type="password" name="passwordConfirm" required placeholder="••••••••" minlength="6" />
         </div>
         <div id="auth-error" class="auth-error hidden"></div>
@@ -116,30 +142,124 @@ const Auth = {
     `;
   },
 
-  /* ---------- Club creation screen ---------- */
-  _showClubCreation(user) {
+  /* ---------- Google Sign-In ---------- */
+  async loginWithGoogle() {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    try {
+      await auth.signInWithPopup(provider);
+      // onAuthStateChanged handles the rest
+    } catch (err) {
+      if (err.code !== 'auth/popup-closed-by-user') {
+        Auth._showError(Auth._translateError(err.code));
+      }
+    }
+  },
+
+  /* ---------- Google user: enter invite code after Google auth ---------- */
+  _showGoogleSetupForm(user) {
     document.getElementById('auth-screen').classList.remove('hidden');
     document.getElementById('app-shell').classList.add('hidden');
     document.getElementById('loading-screen').classList.add('hidden');
 
     const container = document.getElementById('auth-form-container');
     container.innerHTML = `
-      <form id="clubForm" onsubmit="Auth.createClub(event)">
-        <div class="auth-title">Créer votre club</div>
-        <p style="color:var(--gray-500);font-size:13px;margin-bottom:16px">
-          Bienvenue ${Utils.escape(user.displayName || user.email)} ! Créez votre club pour commencer.
-        </p>
-        <div class="form-group">
-          <label class="form-label">Nom du club *</label>
-          <input class="form-control" type="text" name="clubName" required placeholder="Ex: Le Grison Club" />
+      <form id="googleSetupForm" onsubmit="Auth.linkGoogleUser(event)">
+        <div class="auth-title">Bienvenue !</div>
+        <div style="display:flex;align-items:center;gap:10px;background:var(--gray-50);border-radius:10px;padding:10px 14px;margin-bottom:16px">
+          ${user.photoURL ? `<img src="${user.photoURL}" width="36" height="36" style="border-radius:50%" />` : '<div style="width:36px;height:36px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700">${Utils.escape(user.displayName||user.email).charAt(0)}</div>'}
+          <div>
+            <div style="font-weight:600;font-size:14px">${Utils.escape(user.displayName || '')}</div>
+            <div style="color:var(--gray-500);font-size:12px">${Utils.escape(user.email)}</div>
+          </div>
         </div>
+        <p style="color:var(--gray-600);font-size:13px;margin-bottom:16px">Saisissez votre code d'invitation pour rejoindre votre club.</p>
         <div class="form-group">
-          <label class="form-label">Votre rôle</label>
-          <input class="form-control" type="text" name="role" value="Trésorier" readonly />
+          <label class="form-label">Code d'invitation *</label>
+          <input class="form-control" type="text" name="inviteCode" id="googleInviteCode" required placeholder="Ex: X7K9-M2P5" style="text-transform:uppercase;letter-spacing:1px;font-weight:600;" />
+          <small style="color:var(--gray-500);font-size:11px;margin-top:4px;display:block;">Code fourni par l'administrateur du réseau.</small>
         </div>
         <div id="auth-error" class="auth-error hidden"></div>
-        <button type="submit" class="btn btn-primary w-full" id="auth-submit-btn">Créer le club</button>
+        <button type="submit" class="btn btn-primary w-full" id="auth-submit-btn">Rejoindre mon club</button>
+        <p style="margin-top:12px;text-align:center;font-size:12px;color:var(--gray-500)">
+          Mauvais compte ? <a href="#" onclick="Auth.logout(); return false;" style="color:var(--primary)">Se déconnecter</a>
+        </p>
       </form>
+    `;
+  },
+
+  async linkGoogleUser(e) {
+    e.preventDefault();
+    const inviteCode = document.getElementById('googleInviteCode').value.trim().toUpperCase();
+    if (!inviteCode) { Auth._showError('Le code d\'invitation est obligatoire.'); return; }
+
+    Auth._setLoading(true);
+    try {
+      const user = Auth.currentUser;
+      const codeDoc = await db.collection('inviteCodes').doc(inviteCode).get();
+      if (!codeDoc.exists) { Auth._setLoading(false); Auth._showError('Code d\'invitation invalide.'); return; }
+      const codeData = codeDoc.data();
+      if (!codeData.active) { Auth._setLoading(false); Auth._showError('Ce code a été désactivé.'); return; }
+      if (codeData.maxUses > 0 && codeData.usedCount >= codeData.maxUses) { Auth._setLoading(false); Auth._showError('Ce code a atteint le nombre maximum d\'utilisations.'); return; }
+
+      await db.collection('users').doc(user.uid).set({
+        displayName: user.displayName || '',
+        email: user.email,
+        clubId: codeData.clubId,
+        clubName: codeData.clubName,
+        role: 'treasurer',
+        active: true,
+        inviteCode: inviteCode,
+        provider: 'google',
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      });
+      await db.collection('inviteCodes').doc(inviteCode).update({
+        usedCount: firebase.firestore.FieldValue.increment(1),
+      });
+      // Reload profile now that users doc exists
+      await Auth._loadUserProfile(user);
+    } catch (err) {
+      Auth._setLoading(false);
+      console.error(err);
+      Auth._showError('Erreur : ' + err.message);
+    }
+  },
+
+  /* ---------- No club / deactivated screens ---------- */
+  _showNoClub(user) {
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('loading-screen').classList.add('hidden');
+
+    const container = document.getElementById('auth-form-container');
+    container.innerHTML = `
+      <div class="auth-title">Aucun club associé</div>
+      <div style="text-align:center;padding:20px 0;">
+        <div style="font-size:48px;margin-bottom:12px;">🔒</div>
+        <p style="color:var(--gray-600);font-size:13px;margin-bottom:16px;">
+          Votre compte <strong>${Utils.escape(user.email)}</strong> n'est rattaché à aucun club.<br>
+          Contactez l'administrateur du réseau pour obtenir un code d'invitation.
+        </p>
+        <button class="btn btn-outline" onclick="Auth.logout()" style="margin-top:8px;">Se déconnecter</button>
+      </div>
+    `;
+  },
+
+  _showDeactivated(user) {
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('loading-screen').classList.add('hidden');
+
+    const container = document.getElementById('auth-form-container');
+    container.innerHTML = `
+      <div class="auth-title">Accès désactivé</div>
+      <div style="text-align:center;padding:20px 0;">
+        <div style="font-size:48px;margin-bottom:12px;">🚫</div>
+        <p style="color:var(--gray-600);font-size:13px;margin-bottom:16px;">
+          Votre accès a été désactivé par l'administrateur du réseau.<br>
+          Si vous pensez qu'il s'agit d'une erreur, contactez votre responsable.
+        </p>
+        <button class="btn btn-outline" onclick="Auth.logout()" style="margin-top:8px;">Se déconnecter</button>
+      </div>
     `;
   },
 
@@ -185,17 +305,18 @@ const Auth = {
     Auth._setLoading(true);
     try {
       await auth.signInWithEmailAndPassword(email, password);
-      // onAuthStateChanged will handle the rest
+      // onAuthStateChanged will handle the rest (including active check)
     } catch (err) {
       Auth._setLoading(false);
       Auth._showError(Auth._translateError(err.code));
     }
   },
 
-  /* ---------- Register ---------- */
+  /* ---------- Register with invite code ---------- */
   async register(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const inviteCode = fd.get('inviteCode').trim().toUpperCase();
     const displayName = fd.get('displayName').trim();
     const email = fd.get('email').trim();
     const password = fd.get('password');
@@ -206,102 +327,86 @@ const Auth = {
       return;
     }
 
-    Auth._setLoading(true);
-    try {
-      const cred = await auth.createUserWithEmailAndPassword(email, password);
-      await cred.user.updateProfile({ displayName });
-      // onAuthStateChanged will detect the user and show club creation
-    } catch (err) {
-      Auth._setLoading(false);
-      Auth._showError(Auth._translateError(err.code));
-    }
-  },
-
-  /* ---------- Create club ---------- */
-  async createClub(e) {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const clubName = fd.get('clubName').trim();
-
-    if (!clubName) {
-      Auth._showError('Le nom du club est obligatoire.');
+    if (!inviteCode) {
+      Auth._showError('Le code d\'invitation est obligatoire.');
       return;
     }
 
     Auth._setLoading(true);
+
+    let cred = null;
     try {
-      const user = Auth.currentUser;
-      const clubRef = db.collection('clubs').doc();
-      const clubId = clubRef.id;
+      // Step 1: Create the Firebase Auth account FIRST (needed to read inviteCodes)
+      cred = await auth.createUserWithEmailAndPassword(email, password);
+      await cred.user.updateProfile({ displayName });
 
-      // Step 1: Create user doc FIRST (rules allow auth.uid == userId)
-      // This links the user to the club so isClubMember() works in step 2
-      await db.collection('users').doc(user.uid).set({
-        displayName: user.displayName || '',
-        email: user.email,
-        clubId: clubId,
-        clubName: clubName,
+      // Step 2: Now verify invite code (user is authenticated, Firestore rules allow read)
+      const codeDoc = await db.collection('inviteCodes').doc(inviteCode).get();
+
+      if (!codeDoc.exists) {
+        // Code invalid — delete the account we just created
+        await cred.user.delete();
+        Auth._setLoading(false);
+        Auth._showError('Code d\'invitation invalide. Vérifiez le code et réessayez.');
+        return;
+      }
+
+      const codeData = codeDoc.data();
+
+      if (!codeData.active) {
+        await cred.user.delete();
+        Auth._setLoading(false);
+        Auth._showError('Ce code d\'invitation a été désactivé.');
+        return;
+      }
+
+      if (codeData.maxUses > 0 && codeData.usedCount >= codeData.maxUses) {
+        await cred.user.delete();
+        Auth._setLoading(false);
+        Auth._showError('Ce code d\'invitation a atteint le nombre maximum d\'utilisations.');
+        return;
+      }
+
+      // Step 3: Code is valid — create user doc linked to the club
+      await db.collection('users').doc(cred.user.uid).set({
+        displayName: displayName,
+        email: email,
+        clubId: codeData.clubId,
+        clubName: codeData.clubName,
         role: 'treasurer',
+        active: true,
+        inviteCode: inviteCode,
+        provider: 'email',
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
       });
 
-      // Step 2: Now create all club docs in a batch
-      // isClubMember() can now read /users/{uid}.clubId
-      const batch = db.batch();
-
-      batch.set(clubRef, {
-        name: clubName,
-        createdBy: user.uid,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      // Step 4: Increment the invite code usage counter
+      await db.collection('inviteCodes').doc(inviteCode).update({
+        usedCount: firebase.firestore.FieldValue.increment(1),
       });
 
-      batch.set(clubRef.collection('data').doc('settings'), {
-        clubName: clubName,
-        treasurerName: user.displayName || '',
-        presidentName: '',
-        siret: '',
-        address: '',
-        currentYear: new Date().getFullYear(),
-        cotisationAnnuelle: 50000,
-        currency: 'GNF',
-        devise: 'GNF',
-      });
-
-      const defaultCats = [
-        { id: '1', name: 'Cotisations', type: 'income', color: '#16a34a' },
-        { id: '2', name: 'Subventions', type: 'income', color: '#0891b2' },
-        { id: '3', name: 'Dons', type: 'income', color: '#7c3aed' },
-        { id: '4', name: 'Événements', type: 'income', color: '#d97706' },
-        { id: '5', name: 'Autres recettes', type: 'income', color: '#64748b' },
-        { id: '6', name: 'Fournitures', type: 'expense', color: '#dc2626' },
-        { id: '7', name: 'Location', type: 'expense', color: '#ea580c' },
-        { id: '8', name: 'Matériel', type: 'expense', color: '#ca8a04' },
-        { id: '9', name: 'Communication', type: 'expense', color: '#7c3aed' },
-        { id: '10', name: 'Assurance', type: 'expense', color: '#0891b2' },
-        { id: '11', name: 'Frais banc.', type: 'expense', color: '#64748b' },
-        { id: '12', name: 'Autres dép.', type: 'expense', color: '#9ca3af' },
-      ];
-      batch.set(clubRef.collection('data').doc('categories'), { list: defaultCats });
-      batch.set(clubRef.collection('data').doc('transactions'), { list: [] });
-      batch.set(clubRef.collection('data').doc('members'), { list: [] });
-      batch.set(clubRef.collection('data').doc('budget'), { list: [] });
-
-      await batch.commit();
-
-      // Reload profile
-      await Auth._loadUserProfile(user);
+      // onAuthStateChanged will pick up the new user and load the club
     } catch (err) {
-      console.error('Club creation error:', err);
       Auth._setLoading(false);
-      Auth._showError('Erreur lors de la création du club: ' + err.message);
+      // If account was created but something else failed, clean up
+      if (cred && cred.user) {
+        try { await cred.user.delete(); } catch (_) {}
+      }
+      if (err.code) {
+        Auth._showError(Auth._translateError(err.code));
+      } else {
+        console.error('Registration error:', err);
+        Auth._showError('Erreur lors de l\'inscription: ' + err.message);
+      }
     }
   },
 
   /* ---------- Logout ---------- */
   async logout() {
-    if (!confirm('Voulez-vous vous déconnecter ?')) return;
-    DB.clearCache();
-    await auth.signOut();
+    Modal.confirm('Déconnexion', 'Voulez-vous vous déconnecter ?', 'Se déconnecter', async () => {
+      DB.clearCache();
+      await auth.signOut();
+    });
   },
 
   /* ---------- Error translation ---------- */

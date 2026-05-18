@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Le Grison Club – Gestion Trésorerie</title>
-  <link rel="icon" type="image/png" href="Logo_vectorized.png" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" type="image/png" href="img/Logo_vectorized.png" />
+  <link rel="stylesheet" href="css/style.css?v=11" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
@@ -19,7 +19,7 @@
   <!-- ============ Loading Screen ============ -->
   <div id="loading-screen" class="loading-screen">
     <div class="loading-content">
-      <img class="loading-icon" src="Logo_vectorized.png" alt="Grison Club" />
+      <img class="loading-icon" src="img/Logo_vectorized.png" alt="Grison Club" />
       <div class="loading-title">Le Grison Club</div>
       <div class="loading-spinner"></div>
       <div class="loading-text">Chargement...</div>
@@ -30,7 +30,7 @@
   <div id="auth-screen" class="auth-screen hidden">
     <div class="auth-card">
       <div class="auth-header">
-        <img class="auth-logo" src="Logo_vectorized.png" alt="Grison Club" />
+        <img class="auth-logo" src="img/Logo_vectorized.png" alt="Grison Club" />
         <div class="auth-brand">Le Grison Club</div>
         <div class="auth-subtitle">Gestion de Trésorerie</div>
       </div>
@@ -44,7 +44,7 @@
     <nav class="sidebar" id="sidebar">
       <div class="sidebar-header">
         <div class="logo">
-          <img class="logo-icon" src="Logo_vectorized.png" alt="Grison Club" />
+          <img class="logo-icon" src="img/Logo_vectorized.png" alt="Grison Club" />
           <div>
             <div class="logo-title" id="sidebar-club-name">Le Grison Club</div>
             <div class="logo-subtitle">Trésorerie</div>
@@ -60,7 +60,7 @@
           <span class="nav-icon">💸</span><span class="nav-label">Transactions</span>
         </li>
         <li class="nav-item" data-page="members">
-          <span class="nav-icon">👥</span><span class="nav-label">Membres</span>
+          <span class="nav-icon">👥</span><span class="nav-label">Membres</span><span id="sidebarOverdueBadge" style="display:none;background:#dc2626;color:#fff;border-radius:999px;font-size:10px;font-weight:700;padding:1px 6px;margin-left:6px;min-width:18px;text-align:center;"></span>
         </li>
         <li class="nav-item" data-page="budget">
           <span class="nav-icon">📋</span><span class="nav-label">Budget</span>
@@ -78,8 +78,15 @@
         </div>
         <div class="sidebar-user" id="sidebar-user-info">
           <span class="sidebar-user-name" id="user-display-name"></span>
-          <button class="btn btn-ghost btn-sm" onclick="Auth.logout()" title="Déconnexion">🚪</button>
         </div>
+        <button class="logout-btn" onclick="Auth.logout()" title="Déconnexion" id="logoutBtn">
+          <svg class="logout-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span class="logout-label">Déconnexion</span>
+        </button>
       </div>
     </nav>
 
@@ -108,15 +115,15 @@
   <!-- Toast notifications -->
   <div id="toast-container"></div>
 
-  <script src="js/firebase-config.js?v=7"></script>
-  <script src="js/data.js?v=7"></script>
-  <script src="js/auth.js?v=7"></script>
-  <script src="js/dashboard.js?v=7"></script>
-  <script src="js/transactions.js?v=7"></script>
-  <script src="js/members.js?v=7"></script>
-  <script src="js/budget.js?v=7"></script>
-  <script src="js/reports.js?v=7"></script>
-  <script src="js/settings.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/firebase-config.js?v=63"></script>
+  <script src="js/data.js?v=63"></script>
+  <script src="js/auth.js?v=63"></script>
+  <script src="js/dashboard.js?v=63"></script>
+  <script src="js/transactions.js?v=63"></script>
+  <script src="js/members.js?v=63"></script>
+  <script src="js/budget.js?v=63"></script>
+  <script src="js/reports.js?v=63"></script>
+  <script src="js/settings.js?v=63"></script>
+  <script src="js/app.js?v=63"></script>
 </body>
 </html>

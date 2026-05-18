@@ -109,12 +109,23 @@ const Reports = {
     const settings = DB.getSettings();
     const devise = settings.devise || 'GNF';
     const allTx  = DB.getTransactions().filter(t => new Date(t.date).getFullYear() === year);
-    const members = DB.getMembers().filter(m => !m.year || m.year === year);
+    const members = DB.getMembers().filter(m => !m.year || Number(year) >= Number(m.year));
 
     const totalIn  = Utils.sum(allTx.filter(t => t.type === 'income'),  'amount');
     const totalOut = Utils.sum(allTx.filter(t => t.type === 'expense'), 'amount');
     const balance  = totalIn - totalOut;
-    const paidM    = members.filter(m => m.status === 'paid').length;
+
+    // Compute paid members dynamically (same logic as Dashboard)
+    const cotisation = settings.cotisationAnnuelle || 0;
+    const cotisCat = DB.getCategories().find(c => c.id === '1');
+    const cotisCatName = cotisCat ? cotisCat.name : 'Cotisations';
+    let paidM = 0;
+    members.forEach(m => {
+      const tp = allTx
+        .filter(t => t.memberId === m.id && t.category === cotisCatName)
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      if (cotisation <= 0 || tp >= cotisation) paidM++;
+    });
 
     // By category
     const byCatIn  = {};
@@ -150,12 +161,12 @@ const Reports = {
         <div>
           <h4 style="font-size:14px;font-weight:600;color:var(--gray-700);margin-bottom:12px">Recettes par catégorie</h4>
           <table>
-            <thead><tr><th>Catégorie</th><th class="text-right">Montant</th><th class="text-right">%</th></tr></thead>
+            <thead><tr><th>Catégorie</th><th class="text-right">Montant</th><th class="text-right">Pourcentage</th></tr></thead>
             <tbody>${catRows(byCatIn, 'income')}</tbody>
           </table>
           <h4 style="font-size:14px;font-weight:600;color:var(--gray-700);margin:16px 0 12px">Dépenses par catégorie</h4>
           <table>
-            <thead><tr><th>Catégorie</th><th class="text-right">Montant</th><th class="text-right">%</th></tr></thead>
+            <thead><tr><th>Catégorie</th><th class="text-right">Montant</th><th class="text-right">Pourcentage</th></tr></thead>
             <tbody>${catRows(byCatOut, 'expense')}</tbody>
           </table>
         </div>
@@ -178,7 +189,8 @@ const Reports = {
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
     doc.text(`Trésorerie · Exercice ${settings.currentYear}`, 14, 20);
-    if (settings.treasurerName) doc.text(`Trésorier : ${settings.treasurerName}`, 130, 12);
+    if (settings.presidentName) doc.text(`Président(e) : ${settings.presidentName}`, 130, 12);
+    if (settings.treasurerName) doc.text(`Trésorier(e) : ${settings.treasurerName}`, 130, 16);
     doc.text(`Généré le ${new Date().toLocaleDateString('fr-FR')}`, 130, 20);
     doc.setTextColor(0, 0, 0);
     return doc;
@@ -203,7 +215,7 @@ const Reports = {
     // Summary table
     doc.autoTable({
       startY: y,
-      head: [['Indicateur', 'Valeur']],
+      head: [['Indicateur', { content: 'Valeur', styles: { halign: 'right' } }]],
       body: [
         ['Total Recettes', Utils.formatMoney(totalIn, devise)],
         ['Total Dépenses', Utils.formatMoney(totalOut, devise)],
@@ -230,7 +242,7 @@ const Reports = {
     doc.text('Recettes par catégorie', 14, y); y += 2;
     doc.autoTable({
       startY: y,
-      head: [['Catégorie', 'Montant', '%']],
+      head: [['Catégorie', { content: 'Montant', styles: { halign: 'right' } }, { content: 'Pourcentage', styles: { halign: 'right' } }]],
       body: Object.entries(byCatIn).map(([cat, amt]) => [cat, Utils.formatMoney(amt, devise), `${((amt/totalIn||0)*100).toFixed(1)}%`]),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [22, 163, 74] },
@@ -242,7 +254,7 @@ const Reports = {
     doc.text('Dépenses par catégorie', 14, y); y += 2;
     doc.autoTable({
       startY: y,
-      head: [['Catégorie', 'Montant', '%']],
+      head: [['Catégorie', { content: 'Montant', styles: { halign: 'right' } }, { content: 'Pourcentage', styles: { halign: 'right' } }]],
       body: Object.entries(byCatOut).map(([cat, amt]) => [cat, Utils.formatMoney(amt, devise), `${((amt/totalOut||0)*100).toFixed(1)}%`]),
       styles: { fontSize: 9 },
       headStyles: { fillColor: [220, 38, 38] },
@@ -263,7 +275,32 @@ const Reports = {
     const devise = settings.devise || 'GNF';
     const doc = this._getPDF(settings);
 
-    let members = DB.getMembers().filter(m => !m.year || m.year === year);
+    const cotisation = settings.cotisationAnnuelle || 0;
+    const currentMonth = new Date().getMonth() + 1;
+
+    const cotisCat = DB.getCategories().find(c => c.id === '1');
+    const cotisCatName = cotisCat ? cotisCat.name : 'Cotisations';
+
+    let members = DB.getMembers().filter(m => !m.year || Number(year) >= Number(m.year));
+    
+    // Enrich members with computed data
+    members = members.map(m => {
+      const txs = DB.getTransactions().filter(t => 
+        t.memberId === m.id && 
+        new Date(t.date).getFullYear() === year && 
+        t.category === cotisCatName
+      );
+      const totalPaid = Utils.sum(txs, 'amount');
+      
+      let status;
+      if (cotisation <= 0 || totalPaid >= cotisation) status = 'paid';
+      else status = currentMonth <= 3 ? 'pending' : 'overdue';
+
+      const latestTx = txs.sort((a,b) => new Date(b.date) - new Date(a.date))[0];
+
+      return { ...m, totalPaid, status, paidDate: latestTx ? latestTx.date : null };
+    });
+
     if (status !== 'all') members = members.filter(m => m.status === status);
     members.sort((a, b) => (a.lastName||'').localeCompare(b.lastName||''));
 
@@ -275,24 +312,33 @@ const Reports = {
     doc.text(`Filtre : ${statusLabel} · Total : ${members.length} membre(s)`, 14, y + 4);
 
     const paidCount = members.filter(m => m.status === 'paid').length;
-    const totalCotis = paidCount * (settings.cotisationAnnuelle || 0);
+    const totalVerses = Utils.sum(members, 'totalPaid');
+    const totalRestes = Utils.sum(members.map(m => ({ reste: Math.max(0, cotisation - m.totalPaid) })), 'reste');
 
     doc.autoTable({
       startY: y + 8,
-      head: [['Nom', 'Prénom', 'Email', 'Téléphone', 'Cotisation', 'Statut', 'Date paiement']],
-      body: members.map(m => [
-        m.lastName || '',
-        m.firstName || '',
-        m.email || '',
-        m.phone || '',
-        Utils.formatMoney(m.amount || settings.cotisationAnnuelle || 0, devise),
-        m.status === 'paid' ? 'Payée' : m.status === 'overdue' ? 'En retard' : 'En attente',
-        m.paidDate ? Utils.formatDate(m.paidDate) : '',
-      ]),
+      head: [['Nom', 'Prénom', 'Contact', { content: 'Versé', styles: { halign: 'right' } }, { content: 'Reste', styles: { halign: 'right' } }, 'Statut', 'Dernier paiement']],
+      body: members.map(m => {
+        const reste = Math.max(0, cotisation - m.totalPaid);
+        return [
+          m.lastName || '',
+          m.firstName || '',
+          m.phone || m.email || '',
+          Utils.formatMoney(m.totalPaid, devise),
+          Utils.formatMoney(reste, devise),
+          m.status === 'paid' ? 'Payé' : m.status === 'overdue' ? 'En retard' : 'En attente',
+          m.paidDate ? Utils.formatDate(m.paidDate) : '-',
+        ];
+      }),
       styles: { fontSize: 8 },
       headStyles: { fillColor: [37, 99, 235] },
-      foot: [['', '', '', 'TOTAL PERÇU', Utils.formatMoney(totalCotis, devise), `${paidCount} payé(s)`, '']],
+      foot: [['', '', 'TOTAUX', 
+        { content: Utils.formatMoney(totalVerses, devise), styles: { halign: 'right' } }, 
+        { content: Utils.formatMoney(totalRestes, devise), styles: { halign: 'right' } }, 
+        `${paidCount} payé(s)`, ''
+      ]],
       footStyles: { fillColor: [240, 240, 240], textColor: [0,0,0], fontStyle: 'bold' },
+      columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' } },
     });
 
     this._addFooter(doc, settings);
@@ -337,7 +383,11 @@ const Reports = {
 
     doc.autoTable({
       startY: y + 6,
-      head: [['Date', 'Libellé', 'Type', 'Catégorie', 'Recette', 'Dépense', 'Solde cumulé']],
+      head: [['Date', 'Libellé', 'Type', 'Catégorie', 
+        { content: 'Recette', styles: { halign: 'right' } }, 
+        { content: 'Dépense', styles: { halign: 'right' } }, 
+        { content: 'Solde cumulé', styles: { halign: 'right' } }
+      ]],
       body: rows,
       styles: { fontSize: 8 },
       headStyles: { fillColor: [37, 99, 235] },
@@ -358,7 +408,23 @@ const Reports = {
     const devise = settings.devise || 'GNF';
     const doc = this._getPDF(settings);
 
-    const budget = DB.getBudget();
+    let budget = DB.getBudget().map(l => ({ ...l }));
+    const membersCount = DB.getMembers().filter(m => !m.year || Number(year) >= Number(m.year)).length;
+    const expectedCotisations = membersCount * (settings.cotisationAnnuelle || 0);
+
+    const existingCotisLine = budget.find(l => l.type === 'income' && l.category === 'Cotisations');
+    if (existingCotisLine) {
+      existingCotisLine.amount = expectedCotisations;
+      if (!existingCotisLine.label) existingCotisLine.label = 'Cotisations';
+    } else {
+      budget.push({
+        id: 'auto-cotis',
+        type: 'income',
+        category: 'Cotisations',
+        label: 'Cotisations',
+        amount: expectedCotisations,
+      });
+    }
     const allTx  = DB.getTransactions().filter(t => new Date(t.date).getFullYear() === year);
     const actualIncome  = {};
     const actualExpense = {};
@@ -398,7 +464,7 @@ const Reports = {
     // Summary
     doc.autoTable({
       startY: y + 6,
-      head: [['', 'Prévu', 'Réel', 'Écart']],
+      head: [['', { content: 'Prévu', styles: { halign: 'right' } }, { content: 'Réel', styles: { halign: 'right' } }, { content: 'Écart', styles: { halign: 'right' } }]],
       body: [
         ['Recettes', Utils.formatMoney(incPlanned, devise), Utils.formatMoney(incReal, devise), (incReal - incPlanned >= 0 ? '+' : '') + Utils.formatMoney(incReal - incPlanned, devise)],
         ['Dépenses', Utils.formatMoney(exPlanned, devise),  Utils.formatMoney(exReal, devise),  (exPlanned - exReal >= 0 ? '+' : '') + Utils.formatMoney(exPlanned - exReal, devise)],
@@ -414,7 +480,7 @@ const Reports = {
     doc.text('Détail Recettes', 14, y);
     doc.autoTable({
       startY: y + 2,
-      head: [['Poste', 'Prévu', 'Réel', 'Écart', 'Exec.']],
+      head: [['Poste', { content: 'Prévu', styles: { halign: 'right' } }, { content: 'Réel', styles: { halign: 'right' } }, { content: 'Écart', styles: { halign: 'right' } }, { content: 'Exec.', styles: { halign: 'right' } }]],
       body: incRows,
       styles: { fontSize: 8 },
       headStyles: { fillColor: [22, 163, 74] },
@@ -426,7 +492,7 @@ const Reports = {
     doc.text('Détail Dépenses', 14, y);
     doc.autoTable({
       startY: y + 2,
-      head: [['Poste', 'Prévu', 'Réel', 'Écart', 'Exec.']],
+      head: [['Poste', { content: 'Prévu', styles: { halign: 'right' } }, { content: 'Réel', styles: { halign: 'right' } }, { content: 'Écart', styles: { halign: 'right' } }, { content: 'Exec.', styles: { halign: 'right' } }]],
       body: exRows,
       styles: { fontSize: 8 },
       headStyles: { fillColor: [220, 38, 38] },

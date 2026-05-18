@@ -1,1 +1,5 @@
 .claude/
+
+# Admin panel — NE PAS DÉPLOYER (usage local uniquement)
+admin.html
+js/admin-logic.js

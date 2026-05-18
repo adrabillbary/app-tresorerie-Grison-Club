@@ -55,7 +55,27 @@ const Budget = {
   },
 
   _renderAll(year, devise) {
-    const budget = DB.getBudget();
+    let budget = DB.getBudget().map(l => ({ ...l }));
+    const settings = DB.getSettings();
+    const membersCount = DB.getMembers().filter(m => !m.year || Number(year) >= Number(m.year)).length;
+    const expectedCotisations = membersCount * (settings.cotisationAnnuelle || 0);
+
+    const existingCotisLine = budget.find(l => l.type === 'income' && l.category === 'Cotisations');
+    if (existingCotisLine) {
+      existingCotisLine.amount = expectedCotisations;
+      existingCotisLine.isAuto = true;
+      if (!existingCotisLine.label) existingCotisLine.label = 'Cotisations';
+    } else {
+      budget.push({
+        id: 'auto-cotis',
+        type: 'income',
+        category: 'Cotisations',
+        label: 'Cotisations',
+        amount: expectedCotisations,
+        isAuto: true
+      });
+    }
+
     const allTx  = DB.getTransactions().filter(t => new Date(t.date).getFullYear() === year);
 
     const incomeLines  = budget.filter(l => l.type === 'income');
@@ -132,17 +152,25 @@ const Budget = {
       const diff    = l.type === 'income' ? realAmt - l.amount : l.amount - realAmt;
       const diffCls = diff >= 0 ? 'amount-positive' : 'amount-negative';
       const pct     = l.amount > 0 ? ((realAmt / l.amount) * 100).toFixed(0) : '—';
+      const diffLabel = l.type === 'expense'
+        ? (diff >= 0 ? '💡 Économie' : '⚠️ Dépassement')
+        : (diff >= 0 ? '📈 Surplus' : '📉 Déficit');
       return `
         <tr>
           <td><strong>${Utils.escape(l.label||l.category)}</strong></td>
           <td>${Utils.escape(l.category||'–')}</td>
           <td class="text-right">${Utils.formatMoney(l.amount, devise)}</td>
           <td class="text-right">${Utils.formatMoney(realAmt, devise)}</td>
-          <td class="text-right ${diffCls}">${diff >= 0 ? '+' : ''}${Utils.formatMoney(diff, devise)}</td>
+          <td class="text-right ${diffCls}">
+            ${diff >= 0 ? '+' : ''}${Utils.formatMoney(diff, devise)}
+            <div style="font-size:10px;font-weight:400;margin-top:1px;">${Math.abs(diff) > 0 ? diffLabel : ''}</div>
+          </td>
           <td class="text-right">${pct}%</td>
           <td class="text-right">
+            ${l.isAuto ? '<span class="badge badge-info" style="font-size:10px;background:var(--blue-100);color:var(--blue-700)">Auto</span>' : `
             <button class="btn btn-ghost btn-icon btn-sm" onclick="Budget.openForm('${l.id}')">✏️</button>
             <button class="btn btn-ghost btn-icon btn-sm" onclick="Budget.deleteLine('${l.id}')">🗑️</button>
+            `}
           </td>
         </tr>
       `;
@@ -203,7 +231,7 @@ const Budget = {
       .map(c => `<option value="${Utils.escape(c.name)}" ${c.name === selected ? 'selected' : ''}>${Utils.escape(c.name)}</option>`).join('');
 
     const form = `
-      <form id="budgetForm" onsubmit="Budget.save(event, ${JSON.stringify(id)})">
+      <form id="budgetForm" onsubmit='Budget.save(event, ${JSON.stringify(id)})'>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Type *</label>
@@ -272,9 +300,10 @@ const Budget = {
   },
 
   deleteLine(id) {
-    if (!confirm('Supprimer cette ligne budget ?')) return;
-    DB.deleteBudgetLine(id);
-    Toast.show('Ligne supprimée.', 'info');
-    this.render();
+    Modal.confirm('Supprimer la ligne', 'Voulez-vous vraiment supprimer cette ligne budgétaire ?', 'Supprimer', () => {
+      DB.deleteBudgetLine(id);
+      Toast.show('Ligne supprimée.', 'info');
+      this.render();
+    }, true);
   },
 };

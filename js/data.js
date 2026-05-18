@@ -50,17 +50,18 @@ const DB = {
 
   /* ---------- Settings ---------- */
   getSettings() {
-    return this._cache.settings || {
+    const defaults = {
       clubName: 'Le Grison Club',
       treasurerName: '',
       presidentName: '',
-      siret: '',
       address: '',
       currentYear: new Date().getFullYear(),
-      cotisationAnnuelle: 50000,
-      currency: 'GNF',
+      cotisationAnnuelle: 200000,
+      defaultAdhesionFee: 50000,
+      soldeInitial: 0,
       devise: 'GNF',
     };
+    return { ...defaults, ...(this._cache.settings || {}) };
   },
   saveSettings(data) {
     this._cache.settings = data;
@@ -144,9 +145,7 @@ const DB = {
       { id: '7', name: 'Location',     type: 'expense', color: '#ea580c' },
       { id: '8', name: 'Matériel',     type: 'expense', color: '#ca8a04' },
       { id: '9', name: 'Communication', type: 'expense', color: '#7c3aed' },
-      { id: '10', name: 'Assurance',   type: 'expense', color: '#0891b2' },
-      { id: '11', name: 'Frais banc.', type: 'expense', color: '#64748b' },
-      { id: '12', name: 'Autres dép.', type: 'expense', color: '#9ca3af' },
+      { id: '10', name: 'Autres dép.', type: 'expense', color: '#9ca3af' },
     ];
   },
   saveCategories(data) {
@@ -159,13 +158,16 @@ const DB = {
    UTILITY FUNCTIONS
    ============================================================ */
 const Utils = {
-  /* Format currency */
   formatMoney(amount, devise = 'GNF') {
     const n = Number(amount) || 0;
+    let formatted;
     if (devise === 'GNF') {
-      return n.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' ' + devise;
+      formatted = n.toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    } else {
+      formatted = n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
-    return n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + devise;
+    // Remplace les espaces insécables (\u202f, \u00a0) par un espace standard pour compatibilité PDF
+    return formatted.replace(/\u202f|\u00a0/g, ' ') + ' ' + devise;
   },
 
   /* Format date fr */
@@ -222,7 +224,9 @@ const Utils = {
   /* Today's date as YYYY-MM-DD */
   today() {
     const d = new Date();
-    return d.toISOString().split('T')[0];
+    const tzOffset = d.getTimezoneOffset() * 60000; // offset in milliseconds
+    const localISOTime = (new Date(d.getTime() - tzOffset)).toISOString().split('T')[0];
+    return localISOTime;
   },
 
   /* Month name in French */

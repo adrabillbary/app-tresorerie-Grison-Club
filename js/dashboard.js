@@ -8,6 +8,7 @@ const Dashboard = {
     const settings = DB.getSettings();
     const year = settings.currentYear;
     const devise = settings.devise || 'GNF';
+    const soldeInitial = settings.soldeInitial || 0;
     const allTx = DB.getTransactions().filter(t => {
       const d = new Date(t.date);
       return d.getFullYear() === year;
@@ -18,18 +19,45 @@ const Dashboard = {
     const expense = allTx.filter(t => t.type === 'expense');
     const totalIn  = Utils.sum(income, 'amount');
     const totalOut = Utils.sum(expense, 'amount');
-    const balance  = totalIn - totalOut;
+    const resultatExercice = totalIn - totalOut;
+
+    // Solde de caisse = solde initial + ALL recettes - ALL dépenses (toutes années)
+    const allTransactions = DB.getTransactions();
+    const totalAllIn  = Utils.sum(allTransactions.filter(t => t.type === 'income'), 'amount');
+    const totalAllOut = Utils.sum(allTransactions.filter(t => t.type === 'expense'), 'amount');
+    const soldeCaisse = soldeInitial + totalAllIn - totalAllOut;
 
     // Members stats
-    const membersYear = members.filter(m => m.year === year || !m.year);
-    const paidCount = membersYear.filter(m => m.status === 'paid').length;
-    const totalCotis = paidCount * (settings.cotisationAnnuelle || 0);
+    const cotisation = settings.cotisationAnnuelle || 0;
+    const membersYear = members.filter(m => !m.year || Number(year) >= Number(m.year));
+    
+    const cotisCat = DB.getCategories().find(c => c.id === '1');
+    const cotisCatName = cotisCat ? cotisCat.name : 'Cotisations';
+    
+    let paidCount = 0;
+    let totalCotisPercues = 0;
+    
+    membersYear.forEach(m => {
+      const tp = allTx
+        .filter(t => t.memberId === m.id && t.category === cotisCatName)
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        
+      totalCotisPercues += tp;
+      if (cotisation <= 0 || tp >= cotisation) {
+        paidCount++;
+      }
+    });
+
+    // Welcome greeting
+    const hour = new Date().getHours();
+    const greeting = hour < 18 ? 'Bonjour' : 'Bonsoir';
+    const firstName = (Auth.currentUser?.displayName || '').split(' ')[0] || '';
 
     const el = document.getElementById('page-dashboard');
     el.innerHTML = `
       <div class="page-header">
         <div>
-          <div class="page-title">Tableau de bord</div>
+          <div class="page-title">${greeting}${firstName ? ' ' + Utils.escape(firstName) : ''} 👋</div>
           <div class="page-subtitle">Exercice ${year} · ${settings.clubName}</div>
         </div>
         <div class="flex gap-2">
@@ -42,9 +70,9 @@ const Dashboard = {
         <div class="stat-card">
           <div class="stat-icon blue">💰</div>
           <div class="stat-info">
-            <div class="stat-label">Solde actuel</div>
-            <div class="stat-value ${balance >= 0 ? 'amount-positive' : 'amount-negative'}">${Utils.formatMoney(balance, devise)}</div>
-            <div class="stat-change ${balance >= 0 ? 'positive' : 'negative'}">${balance >= 0 ? '▲' : '▼'} Résultat de l'exercice</div>
+            <div class="stat-label">Solde de caisse</div>
+            <div class="stat-value ${soldeCaisse >= 0 ? 'amount-positive' : 'amount-negative'}">${Utils.formatMoney(soldeCaisse, devise)}</div>
+            <div class="stat-change ${resultatExercice >= 0 ? 'positive' : 'negative'}">${resultatExercice >= 0 ? '▲' : '▼'} ${resultatExercice >= 0 ? '+' : ''}${Utils.formatMoney(resultatExercice, devise)} sur ${year}</div>
           </div>
         </div>
         <div class="stat-card">
@@ -68,7 +96,7 @@ const Dashboard = {
           <div class="stat-info">
             <div class="stat-label">Membres à jour</div>
             <div class="stat-value">${paidCount} / ${membersYear.length}</div>
-            <div class="stat-change">${Utils.formatMoney(totalCotis, devise)} de cotisations</div>
+            <div class="stat-change">${Utils.formatMoney(totalCotisPercues, devise)} de cotisations</div>
           </div>
         </div>
       </div>
@@ -85,10 +113,15 @@ const Dashboard = {
         </div>
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Répartition des dépenses</span>
+            <span class="card-title">Répartition par catégorie</span>
+            <div style="display:flex;gap:6px;">
+              <button id="chartTabIncome" class="btn btn-sm btn-success" onclick="Dashboard._switchChartTab('income')" style="font-size:11px;">📥 Recettes</button>
+              <button id="chartTabExpense" class="btn btn-sm btn-outline" onclick="Dashboard._switchChartTab('expense')" style="font-size:11px;">📤 Dépenses</button>
+            </div>
           </div>
           <div class="chart-container">
-            <canvas id="expenseChart"></canvas>
+            <canvas id="incomeChart" style="display:block;"></canvas>
+            <canvas id="expenseChart" style="display:none;"></canvas>
           </div>
         </div>
       </div>
@@ -115,7 +148,27 @@ const Dashboard = {
     });
 
     this._renderMonthlyChart(allTx, year, devise);
+    this._renderIncomeChart(income, devise);
     this._renderExpenseChart(expense, devise);
+  },
+
+  _switchChartTab(tab) {
+    const incCanvas = document.getElementById('incomeChart');
+    const expCanvas = document.getElementById('expenseChart');
+    const btnInc = document.getElementById('chartTabIncome');
+    const btnExp = document.getElementById('chartTabExpense');
+    if (!incCanvas || !expCanvas) return;
+    if (tab === 'income') {
+      incCanvas.style.display = 'block';
+      expCanvas.style.display = 'none';
+      btnInc.className = 'btn btn-sm btn-success';
+      btnExp.className = 'btn btn-sm btn-outline';
+    } else {
+      incCanvas.style.display = 'none';
+      expCanvas.style.display = 'block';
+      btnInc.className = 'btn btn-sm btn-outline';
+      btnExp.className = 'btn btn-sm btn-danger';
+    }
   },
 
   _recentTable(allTx, devise) {
@@ -171,6 +224,38 @@ const Dashboard = {
         plugins: { legend: { position: 'bottom' } },
         scales: {
           y: { ticks: { callback: v => Utils.formatMoney(v, devise) } },
+        },
+      },
+    });
+  },
+
+  _renderIncomeChart(incomes, devise) {
+    const byCat = {};
+    incomes.forEach(t => { byCat[t.category || 'Autre'] = (byCat[t.category || 'Autre'] || 0) + Number(t.amount); });
+    const labels = Object.keys(byCat);
+    const data   = labels.map(k => byCat[k]);
+
+    const ctx = document.getElementById('incomeChart');
+    if (!ctx) return;
+    if (this.charts.income) this.charts.income.destroy();
+
+    if (!data.length) {
+      ctx.parentElement.innerHTML = '<div class="empty-state" style="height:100%;display:flex;flex-direction:column;justify-content:center"><div class="empty-icon">📊</div><p>Aucune recette</p></div>';
+      return;
+    }
+
+    const colors = ['#16a34a','#0891b2','#7c3aed','#d97706','#64748b','#0e7490','#4f46e5','#dc2626'];
+    this.charts.income = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels,
+        datasets: [{ data, backgroundColor: colors.slice(0, data.length), borderWidth: 2 }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } },
+          tooltip: { callbacks: { label: ctx => ` ${Utils.formatMoney(ctx.parsed, devise)}` } },
         },
       },
     });

@@ -19,7 +19,7 @@ const Settings = {
       <div class="grid-2">
         <!-- Club info -->
         <div class="card">
-          <div class="card-header"><span class="card-title"><img src="Logo_vectorized.png" alt="" style="width:20px;height:20px;vertical-align:middle;margin-right:6px;object-fit:contain">Informations du club</span></div>
+          <div class="card-header"><span class="card-title"><img src="img/Logo_vectorized.png" alt="" style="width:20px;height:20px;vertical-align:middle;margin-right:6px;object-fit:contain">Informations du club</span></div>
           <form id="settingsForm" onsubmit="Settings.saveGeneral(event)">
             <div class="form-group">
               <label class="form-label">Nom du club</label>
@@ -27,48 +27,45 @@ const Settings = {
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Nom du trésorier</label>
-                <input class="form-control" type="text" name="treasurerName" value="${Utils.escape(s.treasurerName||'')}" placeholder="Prénom Nom" />
+                <label class="form-label">Nom du trésorier(e)</label>
+                <input class="form-control" type="text" name="treasurerName" value="${Utils.escape(s.treasurerName||'')}" placeholder="Mamadou Diallo" />
               </div>
               <div class="form-group">
-                <label class="form-label">Nom du président</label>
-                <input class="form-control" type="text" name="presidentName" value="${Utils.escape(s.presidentName||'')}" placeholder="Prénom Nom" />
+                <label class="form-label">Nom du président(e)</label>
+                <input class="form-control" type="text" name="presidentName" value="${Utils.escape(s.presidentName||'')}" placeholder="Fatoumata Barry" />
               </div>
             </div>
             <div class="form-group">
               <label class="form-label">Adresse du siège</label>
-              <input class="form-control" type="text" name="address" value="${Utils.escape(s.address||'')}" placeholder="Adresse complète" />
+              <input class="form-control" type="text" name="address" value="${Utils.escape(s.address||'')}" placeholder="Conakry, Kaloum" />
             </div>
             <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">N° SIRET / RNA</label>
-                <input class="form-control" type="text" name="siret" value="${Utils.escape(s.siret||'')}" placeholder="Ex: W751234567" />
-              </div>
               <div class="form-group">
                 <label class="form-label">Exercice en cours</label>
-                <input class="form-control" type="number" name="currentYear" value="${s.currentYear||new Date().getFullYear()}" min="2000" max="2099" />
+                <input class="form-control" type="number" name="currentYear" value="${s.currentYear||new Date().getFullYear()}" min="2017" max="${new Date().getFullYear()}" />
               </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Cotisation annuelle (GNF)</label>
-                <input class="form-control" type="number" name="cotisationAnnuelle" step="0.01" min="0" value="${s.cotisationAnnuelle||0}" placeholder="50000" />
-              </div>
-              <div class="form-group">
-                <label class="form-label">Frais d'adhésion par défaut (GNF)</label>
-                <input class="form-control" type="number" name="defaultAdhesionFee" step="0.01" min="0" value="${s.defaultAdhesionFee||0}" placeholder="25000" />
-              </div>
-            </div>
-            <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Devise</label>
                 <select class="form-control" name="devise">
                   <option value="GNF" ${s.devise==='GNF'||!s.devise?'selected':''}>GNF – Franc guinéen</option>
                   <option value="€" ${s.devise==='€'?'selected':''}>€ – Euro</option>
-                  <option value="$" ${s.devise==='$'?'selected':''}>$ – Dollar</option>
-                  <option value="CHF" ${s.devise==='CHF'?'selected':''}>CHF – Franc suisse</option>
                 </select>
               </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Cotisation annuelle (GNF)</label>
+                <input class="form-control" type="number" name="cotisationAnnuelle" step="0.01" min="0" value="${s.cotisationAnnuelle||0}" placeholder="200000" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Frais d'adhésion par défaut (GNF)</label>
+                <input class="form-control" type="number" name="defaultAdhesionFee" step="0.01" min="0" value="${s.defaultAdhesionFee||0}" placeholder="50000" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Solde initial de la caisse (GNF)</label>
+              <input class="form-control" type="number" name="soldeInitial" step="0.01" value="${s.soldeInitial||0}" placeholder="0" />
+              <small style="color:var(--gray-500);font-size:11px;margin-top:4px;display:block;">Montant en caisse avant la première transaction enregistrée dans l'application.</small>
             </div>
             <div class="form-actions" style="justify-content:flex-end">
               <button type="submit" class="btn btn-primary">💾 Enregistrer</button>
@@ -147,12 +144,11 @@ const Settings = {
       treasurerName:      fd.get('treasurerName').trim(),
       presidentName:      fd.get('presidentName').trim(),
       address:            fd.get('address').trim(),
-      siret:              fd.get('siret').trim(),
-      currentYear:        parseInt(fd.get('currentYear')) || new Date().getFullYear(),
+      currentYear:        Math.min(parseInt(fd.get('currentYear')) || new Date().getFullYear(), new Date().getFullYear()),
       cotisationAnnuelle: parseFloat(fd.get('cotisationAnnuelle')) || 0,
       defaultAdhesionFee: parseFloat(fd.get('defaultAdhesionFee')) || 0,
+      soldeInitial:       parseFloat(fd.get('soldeInitial')) || 0,
       devise:             fd.get('devise'),
-      currency:           fd.get('devise'),
     };
     DB.saveSettings(updated);
     const yearEl = document.getElementById('currentYear');
@@ -186,7 +182,7 @@ const Settings = {
   openCatForm(id = null) {
     const cat = id ? DB.getCategories().find(c => c.id === id) : null;
     const form = `
-      <form id="catForm" onsubmit="Settings.saveCat(event, ${JSON.stringify(id)})">
+      <form id="catForm" onsubmit='Settings.saveCat(event, ${JSON.stringify(id)})'>
         <div class="form-group">
           <label class="form-label">Nom *</label>
           <input class="form-control" type="text" name="name" value="${cat ? Utils.escape(cat.name) : ''}" placeholder="Ex: Cotisations" required />
@@ -236,10 +232,11 @@ const Settings = {
   },
 
   deleteCat(id) {
-    if (!confirm('Supprimer cette catégorie ? Les transactions associées conserveront leur ancienne catégorie.')) return;
-    DB.saveCategories(DB.getCategories().filter(c => c.id !== id));
-    Toast.show('Catégorie supprimée.', 'info');
-    this._renderCats(DB.getCategories());
+    Modal.confirm('Supprimer la catégorie', 'Supprimer cette catégorie ? Les transactions associées conserveront leur ancienne catégorie.', 'Supprimer', () => {
+      DB.saveCategories(DB.getCategories().filter(c => c.id !== id));
+      Toast.show('Catégorie supprimée.', 'info');
+      this._renderCats(DB.getCategories());
+    }, true);
   },
 
   /* ---- Data export / import ---- */
@@ -270,14 +267,15 @@ const Settings = {
       try {
         const data = JSON.parse(ev.target.result);
         if (!data.settings && !data.transactions) throw new Error('Format invalide');
-        if (!confirm('Importer ces données ? Toutes les données actuelles seront remplacées.')) return;
-        if (data.settings)     DB.saveSettings(data.settings);
-        if (data.transactions) DB.saveTransactions(data.transactions);
-        if (data.members)      DB.saveMembers(data.members);
-        if (data.budget)       DB.saveBudget(data.budget);
-        if (data.categories)   DB.saveCategories(data.categories);
-        Toast.show('Données importées avec succès.', 'success');
-        App.navigate('dashboard');
+        Modal.confirm('Importer des données', 'Importer ces données ? Toutes les données actuelles seront remplacées.', 'Importer', () => {
+          if (data.settings)     DB.saveSettings(data.settings);
+          if (data.transactions) DB.saveTransactions(data.transactions);
+          if (data.members)      DB.saveMembers(data.members);
+          if (data.budget)       DB.saveBudget(data.budget);
+          if (data.categories)   DB.saveCategories(data.categories);
+          Toast.show('Données importées avec succès.', 'success');
+          App.navigate('dashboard');
+        }, true);
       } catch {
         Toast.show('Fichier invalide ou corrompu.', 'error');
       }
@@ -287,30 +285,29 @@ const Settings = {
   },
 
   async resetAll() {
-    if (!confirm('⚠️ Supprimer TOUTES les données ? Cette action est irréversible.')) return;
-    if (!confirm('Confirmation finale : voulez-vous vraiment tout effacer ?')) return;
-
-    try {
-      // Reset to defaults in Firestore
-      DB.saveTransactions([]);
-      DB.saveMembers([]);
-      DB.saveBudget([]);
-      DB.saveCategories(null);  // Will use defaults on next read
-      DB._cache.categories = null;
-      const s = DB.getSettings();
-      DB.saveSettings({
-        ...s,
-        treasurerName: '',
-        presidentName: '',
-        siret: '',
-        address: '',
-        cotisationAnnuelle: 50000,
-      });
-      Toast.show('Données réinitialisées.', 'info');
-      App.navigate('dashboard');
-    } catch (err) {
-      console.error('Reset error:', err);
-      Toast.show('Erreur lors de la réinitialisation.', 'error');
-    }
+    Modal.confirm('Réinitialiser', '⚠️ Supprimer TOUTES les données ? Cette action est irréversible. Voulez-vous vraiment tout effacer ?', 'Oui, tout supprimer', () => {
+      try {
+        // Reset to defaults in Firestore
+        DB.saveTransactions([]);
+        DB.saveMembers([]);
+        DB.saveBudget([]);
+        DB.saveCategories(null);  // Will use defaults on next read
+        DB._cache.categories = null;
+        const s = DB.getSettings();
+        DB.saveSettings({
+          ...s,
+          treasurerName: '',
+          presidentName: '',
+          address: '',
+          cotisationAnnuelle: 200000,
+          defaultAdhesionFee: 50000,
+        });
+        Toast.show('Données réinitialisées.', 'info');
+        App.navigate('dashboard');
+      } catch (err) {
+        console.error('Reset error:', err);
+        Toast.show('Erreur lors de la réinitialisation.', 'error');
+      }
+    }, true);
   },
 };
